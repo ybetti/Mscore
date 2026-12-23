@@ -3,15 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>プレミアムメンバー重複防止・3人/4人可変（未対戦ゼロ化最適化・特定者全員同卓搭載）</title>
+    <title>プレミアムメンバー重複防止・混成均等割プロ版（飛び番完全修正版）</title>
     <style>
         body {
             font-family: 'Helvetica Neue', Arial, sans-serif;
-
-            /* ✅ ここ追加 */
-            background-image: url('https://www.transparenttextures.com/patterns/green-fibers.png');
-            background-color: #2e7d32; /* 緑（雀卓風） */
-  
+            background-color: #f4f7f6;
             color: #333;
             padding: 20px;
             display: flex;
@@ -42,7 +38,7 @@
             margin-bottom: 8px;
             color: #475569;
         }
-        select {
+        select, input[type="number"] {
             width: 100%;
             padding: 10px;
             border: 2px solid #e2e8f0;
@@ -51,8 +47,9 @@
             background: #fff;
             margin-bottom: 20px;
             cursor: pointer;
+            box-sizing: border-box;
         }
-        select:focus {
+        select:focus, input[type="number"]:focus {
             outline: none;
             border-color: #e67e22;
         }
@@ -89,6 +86,11 @@
         .config-section textarea {
             height: 90px;
             background: #fff;
+        }
+        .table-config-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
         }
         .actions {
             display: flex;
@@ -238,13 +240,19 @@
 <body>
 
 <div class="container">
-    <h1>👥 麻雀グループ分け（3人/4人可変プロ版）</h1>
+    <h1>👥 麻雀グループ分け（混成・飛び番カウント修正版）</h1>
     
-    <label for="typeSelect">🀄 麻雀のタイプを選択してください</label>
-    <select id="typeSelect" onchange="updateLabels(); saveBackup();">
-        <option value="4" selected>4人麻雀（1卓4人）</option>
-        <option value="3">3人麻雀（1卓3人）</option>
-    </select>
+    <div class="table-config-grid">
+        <div>
+            <label for="table4Count">🀄 4人打ち卓数</label>
+            <input type="number" id="table4Count" min="0" value="2" oninput="updateRequiredCount(); saveBackup();">
+        </div>
+        <div>
+            <label for="table3Count">🀄 3人打ち卓数</label>
+            <input type="number" id="table3Count" min="0" value="2" oninput="updateRequiredCount(); saveBackup();">
+        </div>
+    </div>
+    <div class="hint" id="capacityHint" style="margin-top: -10px; margin-bottom: 15px; font-weight: bold; color: #d35400;"></div>
 
     <label for="roundSelect">🔄 対戦局数を選択してください</label>
     <select id="roundSelect" onchange="saveBackup()">
@@ -264,7 +272,7 @@
 
     <label for="nameInput">メンバーの名前を入力してください</label>
     <textarea id="nameInput" placeholder="田中太郎&#10;鈴木一郎&#10;佐藤花子&#10;高橋次郎" oninput="saveBackup()"></textarea>
-    <div class="hint">※名前は1行に1人ずつ入力してください。</div>
+    <div class="hint">※名前は1行に1人ずつ入力してください。人数が卓の定員を超える場合、余った人数が「飛び番（休み）」として自動的に公平ローテーションされます。</div>
     
     <div class="config-section" style="border-color: #60a5fa; background: #eff6ff;">
         <label for="mandatoryTargetInput" style="color: #1e40af;">🌟 全員と当たるようにするメンバー（1人のみ / 任意）</label>
@@ -274,7 +282,7 @@
 
     <div class="config-section" style="border-color: #cbd5e1; background: #f0fdf4;">
         <label for="fixedFirstRoundInput" id="fixedFirstRoundLabel">📌 第1局の組み合わせを手動指定（任意）</label>
-        <textarea id="fixedFirstRoundInput" placeholder="A卓、田中太郎、鈴木一郎、佐藤花子、高橋次郎&#10;B卓、ユーザーA、ユーザーB、ユーザーC、ユーザーD&#10;跳び番、ユーザーE" oninput="saveBackup()"></textarea>
+        <textarea id="fixedFirstRoundInput" placeholder="4人卓1、田中太郎、鈴木一郎、佐藤花子、高橋次郎&#10;3人卓1、ユーザーA、ユーザーB、ユーザーC&#10;飛び番、ユーザーD" oninput="saveBackup()"></textarea>
         <div class="hint" id="fixedFirstRoundHint" style="margin-bottom: 0;">※第1局を固定したい場合のみ入力。「、」やスペース区切りで簡単に記述できます。</div>
     </div>
 
@@ -298,8 +306,11 @@ let generatedTextResult = "";
 
 window.onload = function() {
     try {
-        if (localStorage.getItem('group_type_backup')) {
-            document.getElementById('typeSelect').value = localStorage.getItem('group_type_backup');
+        if (localStorage.getItem('group_table4_backup') !== null) {
+            document.getElementById('table4Count').value = localStorage.getItem('group_table4_backup');
+        }
+        if (localStorage.getItem('group_table3_backup') !== null) {
+            document.getElementById('table3Count').value = localStorage.getItem('group_table3_backup');
         }
         if (localStorage.getItem('group_rounds_backup')) {
             document.getElementById('roundSelect').value = localStorage.getItem('group_rounds_backup');
@@ -319,12 +330,13 @@ window.onload = function() {
     } catch (e) {
         console.warn("LocalStorageの読み込みに失敗しました:", e);
     }
-    updateLabels(); 
+    updateRequiredCount(); 
 }
 
 function saveBackup() {
     try {
-        localStorage.setItem('group_type_backup', document.getElementById('typeSelect').value);
+        localStorage.setItem('group_table4_backup', document.getElementById('table4Count').value);
+        localStorage.setItem('group_table3_backup', document.getElementById('table3Count').value);
         localStorage.setItem('group_rounds_backup', document.getElementById('roundSelect').value);
         localStorage.setItem('group_names_backup', document.getElementById('nameInput').value);
         localStorage.setItem('group_mandatory_backup', document.getElementById('mandatoryTargetInput').value);
@@ -335,18 +347,12 @@ function saveBackup() {
     }
 }
 
-function updateLabels() {
-    const type = document.getElementById('typeSelect').value;
-    const fixedFirstRoundLabel = document.getElementById('fixedFirstRoundLabel');
-    const fixedFirstRoundHint = document.getElementById('fixedFirstRoundHint');
-    
-    if (type === "3") {
-        fixedFirstRoundLabel.innerText = "📌 第1局の組み合わせを手動指定（任意）";
-        fixedFirstRoundHint.innerText = "※記述例： A卓、A、B、C  B卓、D、E、F  抜け番、G";
-    } else {
-        fixedFirstRoundLabel.innerText = "📌 第1局の組み合わせを手動指定（任意）";
-        fixedFirstRoundHint.innerText = "※記述例： A卓、A、B、C、D  B卓、E、F、G、H  跳び番、I";
-    }
+function updateRequiredCount() {
+    const t4 = parseInt(document.getElementById('table4Count').value, 10) || 0;
+    const t3 = parseInt(document.getElementById('table3Count').value, 10) || 0;
+    const maxCapacity = (t4 * 4) + (t3 * 3);
+    const hintEl = document.getElementById('capacityHint');
+    hintEl.innerText = `💡 現在の設定：4人卓 ${t4}卓 ＋ 3人卓 ${t3}卓 ＝ 最大定員 ${maxCapacity}人`;
 }
 
 function runOptimizationWithFeedback() {
@@ -354,7 +360,7 @@ function runOptimizationWithFeedback() {
     const resultContainer = document.getElementById('resultContainer');
     
     genBtn.disabled = true;
-    genBtn.innerText = "⏳ 未対戦ゼロ化最適化中...";
+    genBtn.innerText = "⏳ 飛び番自動調整・未対戦ゼロ化最適化中...";
     resultContainer.style.opacity = "0.3";
 
     setTimeout(() => {
@@ -366,7 +372,8 @@ function runOptimizationWithFeedback() {
 }
 
 function generateOptimizedRounds() {
-    const groupSize = parseInt(document.getElementById('typeSelect').value, 10);
+    const t4Count = parseInt(document.getElementById('table4Count').value, 10) || 0;
+    const t3Count = parseInt(document.getElementById('table3Count').value, 10) || 0;
     const totalRounds = parseInt(document.getElementById('roundSelect').value, 10);
     const input = document.getElementById('nameInput').value;
     const mandatoryTarget = document.getElementById('mandatoryTargetInput').value.trim();
@@ -382,7 +389,7 @@ function generateOptimizedRounds() {
     generatedTextResult = ""; 
     copyBtn.disabled = true;
     
-    const tobibanTerm = groupSize === 3 ? "抜け番" : "跳び番";
+    const maxCapacity = (t4Count * 4) + (t3Count * 3);
     
     let baseNames = input.split('\n').map(name => name.trim().replace(/^[\s　]+|[\s　]+$/g, '')).filter(name => name !== '');
     baseNames = [...new Set(baseNames)];
@@ -414,13 +421,24 @@ function generateOptimizedRounds() {
         }
     }
 
-    const remainder = baseNames.length % groupSize;
-    const dummyCount = remainder === 0 ? 0 : groupSize - remainder;
-    const requiredRealCountInDummyGroup = groupSize - dummyCount;
-    const totalGroupsCount = Math.ceil(baseNames.length / groupSize);
-    const dummyStartIndex = (totalGroupsCount - 1) * groupSize;
+    // 基本の卓定員とメンバー数の差分を計算
+    const diff = baseNames.length - maxCapacity;
+    let tableSizes = [];
+    for(let i=0; i<t4Count; i++) tableSizes.push(4);
+    for(let i=0; i<t3Count; i++) tableSizes.push(3);
+    
+    let activeSlotsCount = maxCapacity;
+    let overflowCount = 0; // 毎局で飛び番（休み）になる人数
 
-    // 全ペアのリスト作成（未対戦ペオナリティ計算用）
+    if (diff > 0) {
+        // メンバー数が定員を超える場合：超えた人数が毎局の飛び番になる
+        overflowCount = diff;
+    } else if (diff < 0) {
+        // メンバー数が定員未満の場合：足りない分を空きダミー枠（__DUMMY_）として埋める
+        overflowCount = 0; // 飛び番は発生しない
+    }
+
+    // 全ペアのリスト作成
     const allPossiblePairs = [];
     for (let i = 0; i < baseNames.length; i++) {
         for (let j = i + 1; j < baseNames.length; j++) {
@@ -438,9 +456,14 @@ function generateOptimizedRounds() {
     
     const lastTobibanRound = {};
     const tobibanCounts = {};
+    const t4Counts = {}; 
+    const t3Counts = {}; 
+    
     baseNames.forEach(name => { 
         lastTobibanRound[name] = -100; 
         tobibanCounts[name] = 0;
+        t4Counts[name] = 0;
+        t3Counts[name] = 0;
     });
 
     // 第1局手動入力データのパースとバリデーション
@@ -457,12 +480,10 @@ function generateOptimizedRounds() {
             
             if (realMembersInLine.length === 0) continue;
 
-            if (line.includes("跳び") || line.includes("抜け") || line.includes("休み") || line.includes("余り")) {
+            if (line.includes("跳び") || line.includes("抜け") || line.includes("休み") || line.includes("飛び番") || line.includes("余り")) {
                 tempTobibanMembers.push(...realMembersInLine);
             } else {
-                for (let i = 0; i < realMembersInLine.length; i += groupSize) {
-                    roundGroups.push(realMembersInLine.slice(i, i + groupSize));
-                }
+                roundGroups.push(realMembersInLine);
             }
             matchedNames.push(...realMembersInLine);
         }
@@ -470,18 +491,6 @@ function generateOptimizedRounds() {
         let uniqueMatched = [...new Set(matchedNames)];
         if (uniqueMatched.length !== baseNames.length) {
             resultContainer.innerHTML = `<p class="error">エラー: 第1局手動指定のメンバー一覧（${uniqueMatched.length}人）が、全体のメンバー数（${baseNames.length}人）と一致しません。</p>`;
-            return;
-        }
-
-        for (let g of roundGroups) {
-            if (g.length !== groupSize) {
-                resultContainer.innerHTML = `<p class="error">エラー: 第1局の卓分けに ${groupSize}人ではない不完全な卓があります。</p>`;
-                return;
-            }
-        }
-
-        if (dummyCount > 0 && tempTobibanMembers.length !== requiredRealCountInDummyGroup) {
-            resultContainer.innerHTML = `<p class="error">エラー: 現在の人数において、第1局の${tobibanTerm}に必要な人数は <b>${requiredRealCountInDummyGroup}人</b> です。</p>`;
             return;
         }
 
@@ -502,13 +511,16 @@ function generateOptimizedRounds() {
             layoutTemplate.push(...g);
         }
         layoutTemplate.push(...tempTobibanMembers);
-        for (let d = 0; d < dummyCount; d++) {
-            layoutTemplate.push(`__DUMMY_${d}__`);
+        // 不足分のダミーがあれば埋める
+        if (diff < 0) {
+            for (let d = 0; d < Math.abs(diff); d++) {
+                layoutTemplate.push(`__DUMMY_${d}__`);
+            }
         }
         parsedFirstRoundLayout = layoutTemplate;
     }
 
-    let textOutput = `【 ${groupSize}人麻雀グループ分け結果（全${totalRounds}局・未対戦削減型） 】\n\n`;
+    let textOutput = `【 混成・飛び番対応グループ分け結果（全${totalRounds}局） 】\n\n`;
     
     for (let round = 1; round <= totalRounds; round++) {
         let bestFullLayout = [];
@@ -520,46 +532,46 @@ function generateOptimizedRounds() {
             const attempts = forbiddenPairs.size > 0 ? 8000 : 5000; 
             
             for (let a = 0; a < attempts; a++) {
-                let currentLayout = [];
                 let shuffledRealNames = [...baseNames];
                 for (let i = shuffledRealNames.length - 1; i > 0; i--) {
                     const j = Math.floor(Math.random() * (i + 1));
                     [shuffledRealNames[i], shuffledRealNames[j]] = [shuffledRealNames[j], shuffledRealNames[i]];
                 }
-                currentLayout = shuffledRealNames;
                 
-                for (let d = 0; d < dummyCount; d++) {
-                    currentLayout.push(`__DUMMY_${d}__`);
+                let currentLayout = [...shuffledRealNames];
+                if (diff < 0) {
+                    for (let d = 0; d < Math.abs(diff); d++) {
+                        currentLayout.push(`__DUMMY_${d}__`);
+                    }
                 }
                 
                 let currentScore = 0;
                 
-                // 🌟 改良点：現時点で「まだ1度も当たっていないペア（未対戦ペア）」が多ければ多いほど、局の選択時にペナルティを加える
-                // これにより、未対戦のペアを優先的に解消する組み合わせが選ばれやすくなります。
+                // 未対戦ペア解消の誘導
                 let currentZeroCount = 0;
                 for (let k = 0; k < allPossiblePairs.length; k++) {
                     if (!pairHistory[allPossiblePairs[k]] || pairHistory[allPossiblePairs[k]] === 0) {
                         currentZeroCount++;
                     }
                 }
-                // 未対戦のペアが残っているほどスコアを悪化させ、それを解消する配置を強く誘導する
                 currentScore += currentZeroCount * 12000;
 
-                for (let i = 0; i < currentLayout.length; i += groupSize) {
-                    const members = currentLayout.slice(i, i + groupSize);
-                    const isThisGroupTobiban = (i === dummyStartIndex && dummyCount > 0);
+                // 実卓部分（先頭の maxCapacity 分）のメンバーを評価
+                let currentIndex = 0;
+                for (let tSize of tableSizes) {
+                    const members = currentLayout.slice(currentIndex, currentIndex + tSize);
+                    currentIndex += tSize;
                     
+                    const isT3 = (tSize === 3);
+
                     for (let x = 0; x < members.length; x++) {
                         const m1 = members[x];
                         if (m1.startsWith('__DUMMY_')) continue;
 
-                        if (isThisGroupTobiban) {
-                            const gap = round - lastTobibanRound[m1];
-                            if (gap <= 3) {
-                                currentScore += 20000000; 
-                            }
-                            currentScore += tobibanCounts[m1] * 100000;
-                            currentScore += (lastTobibanRound[m1] * 40); 
+                        if (isT3) {
+                            currentScore += t3Counts[m1] * 350000; 
+                        } else {
+                            currentScore += t4Counts[m1] * 350000; 
                         }
 
                         for (let y = x + 1; y < members.length; y++) {
@@ -572,22 +584,31 @@ function generateOptimizedRounds() {
                                 currentScore += 100000000;
                             }
                             
-                            // 特定メンバーの全員同卓サポート
-                            if (mandatoryTarget !== "" && !isThisGroupTobiban && (m1 === mandatoryTarget || m2 === mandatoryTarget)) {
+                            if (mandatoryTarget !== "" && (m1 === mandatoryTarget || m2 === mandatoryTarget)) {
                                 const pastCount = pairHistory[key] || 0;
                                 if (pastCount === 0) {
-                                    currentScore -= 800000; // 未対戦の人と猛烈に当たりやすくする
+                                    currentScore -= 800000; 
                                 } else {
                                     currentScore += pastCount * 80000; 
                                 }
                             }
 
-                            if (!isThisGroupTobiban) {
-                                const pastCount = pairHistory[key] || 0;
-                                // すでに何度も当たっているペアには強烈なペナルティ（均等化）
-                                currentScore += (pastCount * pastCount * 3000) + (pastCount * 300);
-                            }
+                            const pastCount = pairHistory[key] || 0;
+                            currentScore += (pastCount * pastCount * 3000) + (pastCount * 300);
                         }
+                    }
+                }
+
+                // 飛び番（定員を超えて末尾に配置されたメンバー）の偏り評価
+                if (overflowCount > 0) {
+                    const overflowMembers = currentLayout.slice(maxCapacity, baseNames.length);
+                    for (let m1 of overflowMembers) {
+                        const gap = round - lastTobibanRound[m1];
+                        if (gap <= 3) {
+                            currentScore += 30000000; // 連続して休むことに対するペナルティ
+                        }
+                        currentScore += tobibanCounts[m1] * 200000; // 休み回数が多い人へのペナルティ
+                        currentScore += (lastTobibanRound[m1] * 40);
                     }
                 }
                 
@@ -598,49 +619,76 @@ function generateOptimizedRounds() {
             }
         }
         
-        // 履歴の保存
-        for (let i = 0; i < bestFullLayout.length; i += groupSize) {
-            const members = bestFullLayout.slice(i, i + groupSize);
-            const isThisGroupTobiban = (i === dummyStartIndex && dummyCount > 0);
+        // 履歴の保存と実際の卓割り当て
+        let currentIndex = 0;
+        let groupList = [];
+        let t4Index = 1;
+        let t3Index = 1;
+
+        // 実卓への割り当て
+        for (let i = 0; i < tableSizes.length; i++) {
+            let tSize = tableSizes[i];
+            const members = bestFullLayout.slice(currentIndex, currentIndex + tSize);
+            currentIndex += tSize;
             
-            for (let x = 0; x < members.length; x++) {
-                const m1 = members[x];
-                if (m1.startsWith('__DUMMY_')) continue;
+            const realMembers = members.filter(m => !m.startsWith('__DUMMY_'));
+            
+            let tableName = "";
+            let isT3 = (tSize === 3);
+            if (isT3) {
+                tableName = `3人卓${t3Index}`;
+                t3Index++;
+            } else {
+                tableName = `4人卓${t4Index}`;
+                t4Index++;
+            }
 
-                if (isThisGroupTobiban) {
-                    lastTobibanRound[m1] = round;
-                    tobibanCounts[m1] += 1;
-                }
+            if (realMembers.length > 0) {
+                groupList.push({
+                    tableName: tableName,
+                    isTobiban: false,
+                    isT3: isT3,
+                    members: realMembers
+                });
 
-                for (let y = x + 1; y < members.length; y++) {
-                    const m2 = members[y];
-                    if (m2.startsWith('__DUMMY_')) continue;
-                    
-                    if (!isThisGroupTobiban) {
-                        const key = getPairKey(m1, m2);
+                realMembers.forEach(m => {
+                    if (isT3) {
+                        t3Counts[m] += 1;
+                    } else {
+                        t4Counts[m] += 1;
+                    }
+                });
+
+                for (let x = 0; x < realMembers.length; x++) {
+                    for (let y = x + 1; y < realMembers.length; y++) {
+                        const key = getPairKey(realMembers[x], realMembers[y]);
                         pairHistory[key] = (pairHistory[key] || 0) + 1;
                     }
                 }
             }
         }
-        
-        let groupList = [];
-        let internalGroupIdx = 1; 
-        for (let i = 0; i < bestFullLayout.length; i += groupSize) {
-            const rawMembers = bestFullLayout.slice(i, i + groupSize);
-            const realMembers = rawMembers.filter(m => !m.startsWith('__DUMMY_'));
-            
-            if (realMembers.length === 0) {
-                internalGroupIdx++;
-                continue;
-            }
-            
+
+        // 飛び番（定員を超えた余剰メンバー）の抽出とカウント
+        let tobibanMembers = [];
+        if (diff > 0) {
+            // maxCapacity 以降のメンバーが飛び番
+            tobibanMembers = bestFullLayout.slice(maxCapacity, baseNames.length);
+        } else if (diff < 0) {
+            // 定員未満の場合は末尾のダミー枠を除外した部分
+            tobibanMembers = bestFullLayout.slice(maxCapacity + diff, maxCapacity).filter(m => !m.startsWith('__DUMMY_'));
+        }
+
+        if (tobibanMembers.length > 0) {
             groupList.push({
-                originalId: internalGroupIdx,
-                isTobiban: (internalGroupIdx === totalGroupsCount && dummyCount > 0),
-                members: realMembers
+                tableName: "飛び番",
+                isTobiban: true,
+                isT3: false,
+                members: tobibanMembers
             });
-            internalGroupIdx++;
+            tobibanMembers.forEach(m => {
+                lastTobibanRound[m] = round;
+                tobibanCounts[m] += 1;
+            });
         }
         
         textOutput += `━━━━━━━━━━━━━━━━━━━━━\n◆ 第 ${round} 局${round === 1 && parsedFirstRoundLayout !== null ? " [手動指定]" : ""}\n━━━━━━━━━━━━━━━━━━━━━\n`;
@@ -656,28 +704,18 @@ function generateOptimizedRounds() {
         const groupsGrid = document.createElement('div');
         groupsGrid.className = 'groups-grid';
         
-        let regularTableCount = 0;
-        
         groupList.forEach((g) => {
-            let tableName = "";
             let cardClass = "group-card";
+            if (g.isTobiban) cardClass += " tobiban";
             
-            if (g.isTobiban) {
-                tableName = `${tobibanTerm} (${g.members.length}人)`;
-                cardClass += " tobiban";
-            } else {
-                tableName = `${String.fromCharCode(65 + regularTableCount)}卓`;
-                regularTableCount++;
-            }
-            
-            textOutput += `【${tableName}】 ${g.members.join(', ')}\n`;
+            textOutput += `【${g.tableName}】 ${g.members.join(', ')}\n`;
             
             const groupCard = document.createElement('div');
             groupCard.className = cardClass;
             
             const groupTitle = document.createElement('div');
             groupTitle.className = 'group-title';
-            groupTitle.innerText = `${tableName}`;
+            groupTitle.innerText = g.tableName;
             groupCard.appendChild(groupTitle);
             
             const ul = document.createElement('ul');
@@ -748,13 +786,17 @@ function generateOptimizedRounds() {
         statsHtml += `<div class="stats-item"><b>【ブラックリスト判定】</b>: ${blacklistViolationDetected ? '<span style="color:#e74c3c; font-weight:bold;">回避失敗（※制約上不可避）</span>' : '<span style="color:#2ecc71; font-weight:bold;">完全に全員回避されました ✅</span>'}</div>`;
     }
 
-    if (dummyCount > 0) {
-        statsHtml += `<div class="stats-item"><b>【各員の${tobibanTerm}回数】</b><br>`;
-        baseNames.forEach(name => {
-            statsHtml += `${name}: ${tobibanCounts[name]}回 / `;
-        });
-        statsHtml = statsHtml.slice(0, -3) + `</div>`;
-    }
+    statsHtml += `<div class="stats-item"><b>【各員の4人打ち/3人打ち体験回数】</b><br>`;
+    baseNames.forEach(name => {
+        statsHtml += `${name}: 4人打ち ${t4Counts[name]}回 / 3人打ち ${t3Counts[name]}回<br>`;
+    });
+    statsHtml = statsHtml.slice(0, -4) + `</div>`;
+
+    statsHtml += `<div class="stats-item" style="margin-top:4px;"><b>【各員の飛び番（休み）回数】</b><br>`;
+    baseNames.forEach(name => {
+        statsHtml += `${name}: ${tobibanCounts[name]}回 / `;
+    });
+    statsHtml = statsHtml.slice(0, -3) + `</div>`;
     
     statsHtml += `<div class="stats-item" style="margin-top: 8px;"><b>【対戦ペアの網羅性・均等度】</b><br>`;
     statsHtml += `・1度も同卓しなかったペアの数: <b>${zeroPairsCount}組</b> （少なければ少ないほど優秀）<br>`;
@@ -817,3 +859,4 @@ function showCopySuccess() {
 
 </body>
 </html>
+
